@@ -15,10 +15,15 @@ import com.aulaverde.aulaverde.repository.RolRepository;
 import com.aulaverde.aulaverde.security.JwtService;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+
+import java.util.Locale;
+import java.security.MessageDigest;
+import java.nio.charset.StandardCharsets;
 
 @Service
 public class AuthService {
@@ -32,13 +37,25 @@ public class AuthService {
         @Autowired
         private JwtService jwtService;
 
+        // Codigos de autorizacion
+        @Value("${registro.codigo-docente}")
+        private String codigoDocente;
+
+        @Value("${registro.codigo-instructor}")
+        private String codigoInstructor;
+
         private final BCryptPasswordEncoder passwordEncoder =
                 new BCryptPasswordEncoder();
 
         // Registrar usuario
         public UsuarioDTO registrar(RegistroDTO dto) {
 
-                String correo = dto.getCorreo().trim().toLowerCase();
+                String correo = dto.getCorreo()
+                        .trim()
+                        .toLowerCase(Locale.ROOT);
+
+                // Validar rol y codigo de autorizacion
+                String nombreRol = validarRol(dto);
 
                 // Comprobar si el correo ya existe
                 if (usuarioRepository.existsByCorreo(correo)) {
@@ -47,8 +64,8 @@ public class AuthService {
                         "El correo ya está registrado");
                 }
 
-                // Buscar rol predeterminado
-                Rol rol = rolRepository.findByNombre("ESTUDIANTE")
+                // Buscar el rol solicitado
+                Rol rol = rolRepository.findByNombre(nombreRol)
                         .orElseThrow(() -> new ResponseStatusException(
                                 HttpStatus.NOT_FOUND,
                                 "Rol no encontrado"));
@@ -70,12 +87,75 @@ public class AuthService {
                 return convertirDTO(usuarioRepository.save(usuario));
         }
 
-        // Iniciar sesión
+        // Validar rol solicitado durante el registro
+        private String validarRol(RegistroDTO dto) {
+
+                String nombreRol = dto.getRol();
+
+                // Si no se especifica un rol, registrar como estudiante
+                if (nombreRol == null || nombreRol.isBlank()) {
+                nombreRol = "ESTUDIANTE";
+                }
+
+                nombreRol = nombreRol.trim().toUpperCase(Locale.ROOT);
+
+                switch (nombreRol) {
+
+                case "ESTUDIANTE":
+                        break;
+
+                case "DOCENTE":
+                        validarCodigo(
+                                dto.getCodigoAutorizacion(),
+                                codigoDocente);
+                        break;
+
+                case "INSTRUCTOR":
+                        validarCodigo(
+                                dto.getCodigoAutorizacion(),
+                                codigoInstructor);
+                        break;
+
+                default:
+                        throw new ResponseStatusException(
+                                HttpStatus.BAD_REQUEST,
+                                "El rol seleccionado no es válido");
+                }
+
+                return nombreRol;
+        }
+
+        // Comprobar codigo de autorizacion
+        private void validarCodigo(
+                String codigoIngresado,
+                String codigoEsperado) {
+
+                if (codigoEsperado == null || codigoEsperado.isBlank()) {
+                throw new ResponseStatusException(
+                        HttpStatus.SERVICE_UNAVAILABLE,
+                        "Registro temporalmente no disponible");
+                }
+
+                if (codigoIngresado == null ||
+                        codigoIngresado.isBlank() ||
+                        !MessageDigest.isEqual(
+                                codigoIngresado.getBytes(StandardCharsets.UTF_8),
+                                codigoEsperado.getBytes(StandardCharsets.UTF_8))) {
+
+                throw new ResponseStatusException(
+                        HttpStatus.FORBIDDEN,
+                        "Código de autorización incorrecto");
+                }
+        }
+
+        // Iniciar sesion
         public LoginResponseDTO login(LoginDTO dto) {
 
                 // Buscar usuario por correo
                 Usuario usuario = usuarioRepository
-                        .findByCorreo(dto.getCorreo().trim().toLowerCase())
+                        .findByCorreo(dto.getCorreo()
+                                .trim()
+                                .toLowerCase(Locale.ROOT))
                         .orElseThrow(() -> new ResponseStatusException(
                                 HttpStatus.UNAUTHORIZED,
                                 "Correo o contraseña incorrectos"));

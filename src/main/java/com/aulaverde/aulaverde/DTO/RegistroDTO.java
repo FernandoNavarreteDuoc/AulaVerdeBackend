@@ -24,4 +24,7 @@ public class RegistroDTO {
     @Size(min = 8, message = "Mínimo 8 caracteres")
     private String contrasena;
 
+    private String rol;
+    private String codigoAutorizacion;
+
 }
